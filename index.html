@@ -15,12 +15,16 @@
   button { width:100%; padding:16px; font-size:1.05rem; font-weight:600; border:0; border-radius:12px;
            background:#2f81f7; color:#fff; cursor:pointer }
   button:disabled { background:#31465f; color:#93a7bd; cursor:default }
+  button.link { background:transparent; color:#8ab4f8; font-weight:500; font-size:.9rem; padding:8px 0; width:auto;
+                text-decoration:underline; margin:0 }
   .code { margin:18px 0; padding:18px; border-radius:12px; background:#0b1219; border:1px solid #24344a;
           font-family: ui-monospace, Menlo, Consolas, monospace; font-size:1.35rem; letter-spacing:2px;
           text-align:center; direction:ltr; word-break:break-all }
   .muted { font-size:.85rem; color:#7d8fa3 }
+  .account { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:12px 0 0 }
   .err { color:#ffb4a8 }
   .ok { color:#8ee0a1 }
+  .hidden { display:none }
 </style>
 </head>
 <body>
@@ -29,7 +33,10 @@
   <p id="status">جاري التحقق…</p>
   <button id="go" disabled>انشر الشهر وطلع الرمز</button>
   <div id="out"></div>
-  <p class="muted" id="who"></p>
+  <div class="account hidden" id="accountRow">
+    <span class="muted" id="who"></span>
+    <button class="link" id="switch">تبديل الحساب</button>
+  </div>
 </main>
 <script>
 (function () {
@@ -39,6 +46,8 @@
   var button = document.getElementById("go");
   var out = document.getElementById("out");
   var who = document.getElementById("who");
+  var accountRow = document.getElementById("accountRow");
+  var switchButton = document.getElementById("switch");
 
   function setStatus(text, cls) { statusEl.textContent = text; statusEl.className = cls || ""; }
   function token() { return sessionStorage.getItem("clinker_publish_token") || ""; }
@@ -48,9 +57,20 @@
       return JSON.parse(decodeURIComponent(escape(atob(part))));
     } catch (error) { return null; }
   }
-  function signIn() {
-    location.href = BASE + "/auth/v1/authorize?provider=google&redirect_to=" + encodeURIComponent(PAGE_URL);
+  function showAccount(email) {
+    who.textContent = email ? "الحساب: " + email : "";
+    accountRow.className = email ? "account" : "account hidden";
   }
+  function signIn() {
+    sessionStorage.removeItem("clinker_publish_token");
+    sessionStorage.removeItem("clinker_publish_last");
+    // prompt=select_account forces Google to show the account chooser every time,
+    // instead of silently reusing whichever account the browser already has.
+    location.href = BASE + "/auth/v1/authorize?provider=google&prompt=select_account&redirect_to="
+      + encodeURIComponent(PAGE_URL);
+  }
+  switchButton.onclick = signIn;
+
   function showCode(data, prefix) {
     setStatus(prefix, "ok");
     out.innerHTML = "";
@@ -64,6 +84,7 @@
     note.textContent = "شهر " + data.period + " — صالح حتى " + when + ". انسخه وحطه بالمنشئ.";
     out.appendChild(note);
   }
+
   function publish() {
     var value = token();
     if (!value) { signIn(); return; }
@@ -86,10 +107,11 @@
       }
       if (response.status === 401 || response.status === 403) {
         sessionStorage.removeItem("clinker_publish_token");
-        setStatus("هاد الحساب ما بيقدر ينشر. لازم حساب clclinker@gmail.com.", "err");
+        showAccount("");
+        setStatus("هاد الحساب ما بيقدر ينشر. لازم حساب clclinker@gmail.com — اضغط «تبديل الحساب».", "err");
         button.disabled = false;
-        button.textContent = "سجّل دخول بحساب ثاني";
-        button.onclick = signIn;
+        button.textContent = "جرّب مرة تانية";
+        button.onclick = publish;
         return;
       }
       setStatus("ما زبط النشر. جرّب بعد شوي.", "err");
@@ -113,15 +135,17 @@
 
   var value = token();
   if (!value) {
-    setStatus("اضغط الزر، واختار حساب clclinker@gmail.com.");
+    showAccount("");
+    setStatus("اضغط الزر، واختار حساب clclinker@gmail.com من القائمة.");
     button.disabled = false;
     button.onclick = signIn;
     return;
   }
   var claims = decode(value);
-  if (claims && claims.email) who.textContent = "الحساب: " + claims.email;
+  if (claims && claims.email) showAccount(claims.email);
   if (claims && claims.exp && claims.exp * 1000 < Date.now()) {
     sessionStorage.removeItem("clinker_publish_token");
+    showAccount("");
     setStatus("انتهت الجلسة. اضغط الزر لتعيد الدخول.");
     button.disabled = false;
     button.onclick = signIn;
