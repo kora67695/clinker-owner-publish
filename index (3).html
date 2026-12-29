@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>كلينكر — رمز الشهر</title>
+<style>
+  :root { color-scheme: light }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+         background:#0f1720; color:#e8eef5; display:flex; min-height:100vh; align-items:center; justify-content:center }
+  main { width:min(92vw, 460px); background:#17222e; border:1px solid #24344a; border-radius:18px; padding:28px 24px; }
+  h1 { font-size:1.25rem; margin:0 0 6px }
+  p { line-height:1.6; margin:10px 0; color:#b9c7d6; font-size:.95rem }
+  button { width:100%; padding:16px; font-size:1.05rem; font-weight:600; border:0; border-radius:12px;
+           background:#2f81f7; color:#fff; cursor:pointer }
+  button:disabled { background:#31465f; color:#93a7bd; cursor:default }
+  .code { margin:18px 0; padding:18px; border-radius:12px; background:#0b1219; border:1px solid #24344a;
+          font-family: ui-monospace, Menlo, Consolas, monospace; font-size:1.35rem; letter-spacing:2px;
+          text-align:center; direction:ltr; word-break:break-all }
+  .muted { font-size:.85rem; color:#7d8fa3 }
+  .err { color:#ffb4a8 }
+  .ok { color:#8ee0a1 }
+</style>
+</head>
+<body>
+<main>
+  <h1>رمز فتح المنشئ</h1>
+  <p id="status">جاري التحقق…</p>
+  <button id="go" disabled>انشر الشهر وطلع الرمز</button>
+  <div id="out"></div>
+  <p class="muted" id="who"></p>
+</main>
+<script>
+(function () {
+  var BASE = "https://mvabbjdcqdfebpbycapj.supabase.co";
+  var PAGE_URL = location.origin + location.pathname + location.search;
+  var statusEl = document.getElementById("status");
+  var button = document.getElementById("go");
+  var out = document.getElementById("out");
+  var who = document.getElementById("who");
+
+  function setStatus(text, cls) { statusEl.textContent = text; statusEl.className = cls || ""; }
+  function token() { return sessionStorage.getItem("clinker_publish_token") || ""; }
+  function decode(value) {
+    try {
+      var part = value.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+      return JSON.parse(decodeURIComponent(escape(atob(part))));
+    } catch (error) { return null; }
+  }
+  function signIn() {
+    location.href = BASE + "/auth/v1/authorize?provider=google&redirect_to=" + encodeURIComponent(PAGE_URL);
+  }
+  function showCode(data, prefix) {
+    setStatus(prefix, "ok");
+    out.innerHTML = "";
+    var box = document.createElement("div");
+    box.className = "code";
+    box.textContent = data.code;
+    out.appendChild(box);
+    var note = document.createElement("p");
+    note.className = "muted";
+    var when = new Date(data.expiresAtMillis).toLocaleDateString("ar", { timeZone: "Asia/Damascus" });
+    note.textContent = "شهر " + data.period + " — صالح حتى " + when + ". انسخه وحطه بالمنشئ.";
+    out.appendChild(note);
+  }
+  function publish() {
+    var value = token();
+    if (!value) { signIn(); return; }
+    button.disabled = true;
+    setStatus("جاري النشر…");
+    out.innerHTML = "";
+    fetch(BASE + "/functions/v1/creator-monthly", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + value },
+      body: JSON.stringify({ action: "publish" })
+    }).then(function (response) {
+      if (response.status === 200) {
+        return response.json().then(function (data) {
+          sessionStorage.setItem("clinker_publish_last", JSON.stringify(data));
+          showCode(data, "تم النشر. هاد رمز هالشهر:");
+          button.disabled = false;
+          button.textContent = "اعرضه مرة تانية";
+          button.onclick = function () { showCode(data, "تم النشر. هاد رمز هالشهر:"); };
+        });
+      }
+      if (response.status === 401 || response.status === 403) {
+        sessionStorage.removeItem("clinker_publish_token");
+        setStatus("هاد الحساب ما بيقدر ينشر. لازم حساب clclinker@gmail.com.", "err");
+        button.disabled = false;
+        button.textContent = "سجّل دخول بحساب ثاني";
+        button.onclick = signIn;
+        return;
+      }
+      setStatus("ما زبط النشر. جرّب بعد شوي.", "err");
+      button.disabled = false;
+    }).catch(function () {
+      setStatus("ما في اتصال. جرّب مرة تانية.", "err");
+      button.disabled = false;
+    });
+  }
+
+  var hash = location.hash.replace(/^#/, "");
+  var fresh = false;
+  if (hash) {
+    var params = new URLSearchParams(hash);
+    var incoming = params.get("access_token");
+    var problem = params.get("error_description") || params.get("error");
+    history.replaceState(null, "", location.pathname + location.search);
+    if (incoming) { sessionStorage.setItem("clinker_publish_token", incoming); fresh = true; }
+    else if (problem) { setStatus("ما زبط تسجيل الدخول: " + problem, "err"); return; }
+  }
+
+  var value = token();
+  if (!value) {
+    setStatus("اضغط الزر، واختار حساب clclinker@gmail.com.");
+    button.disabled = false;
+    button.onclick = signIn;
+    return;
+  }
+  var claims = decode(value);
+  if (claims && claims.email) who.textContent = "الحساب: " + claims.email;
+  if (claims && claims.exp && claims.exp * 1000 < Date.now()) {
+    sessionStorage.removeItem("clinker_publish_token");
+    setStatus("انتهت الجلسة. اضغط الزر لتعيد الدخول.");
+    button.disabled = false;
+    button.onclick = signIn;
+    return;
+  }
+  button.textContent = "انشر الشهر وطلع الرمز";
+  button.disabled = false;
+  button.onclick = publish;
+  if (fresh) { publish(); return; }
+  var cached = sessionStorage.getItem("clinker_publish_last");
+  if (cached) {
+    try { showCode(JSON.parse(cached), "آخر رمز انعرض على هالجهاز:"); }
+    catch (error) { setStatus("جاهز. اضغط الزر."); }
+  } else {
+    setStatus("جاهز. اضغط الزر.");
+  }
+})();
+</script>
+</body>
+</html>
